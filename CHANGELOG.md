@@ -1,5 +1,13 @@
 # Cambios
 
+## 0.4.0 — 2026-11-27
+
+- Alta velocidad como funcionamiento normal de CLI y biblioteca, tanto en lectura como en escritura.
+- Selector global `--profile fast|conservative`; fast predeterminado, conservative explicito para todo el flujo.
+- Compatibilidad con ajustes individuales y `--read-profile` antiguo, oculto en ayuda normal.
+- Documentacion vigente unificada, guia de migracion e informes experimentales marcados como historicos.
+- 58 pruebas de software; validacion del flujo normal con la prueba externa de reloj documentada en validacion.
+
 ## 0.3.0 — 2026-11-27
 
 - Escritura configurable por velocidad y modo de pagina, con valores conservadores por defecto.
