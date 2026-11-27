@@ -1,5 +1,6 @@
 # Barrido de velocidad bit-bang — 2026-11-27
 
+> Informe historico: describe el ensayo y los valores de su version. La politica vigente es fast por defecto; ver [perfiles actuales](perfiles.md) y [comandos](comandos.md).
 Se midio rendimiento de lectura con bloque fijo de 4096 bytes, el mismo equipo, hub, cable, puerto, latencia y referencia. No se escribio la flash. Se ensayaron diez argumentos de velocidad con tres lecturas de 16 KiB por argumento y luego dos argumentos altos con tres lecturas completas de 512 KiB por argumento. Las 36 lecturas coincidieron byte por byte y la FPGA recargo con CONF_DONE alto.
 
 ## Unidades y referencia

@@ -1,5 +1,6 @@
 # Bloques mayores con envio asincrono — 2026-11-27
 
+> Informe historico: describe el ensayo y los valores de su version. La politica vigente es fast por defecto; ver [perfiles actuales](perfiles.md) y [comandos](comandos.md).
 Se amplio el limite de lectura a 4096 bytes de flash por bloque, equivalentes a 98304 estados de pines. Hasta 128 bytes de flash se mantiene el camino secuencial anterior. Por encima se encola la escritura USB asincrona y se recoge RX mientras TX sigue pendiente. No se cambio baudrate, latencia, cable, hub ni puerto.
 
 ## Medicion repetida

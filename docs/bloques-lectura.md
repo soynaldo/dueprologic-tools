@@ -1,5 +1,6 @@
 # Medicion de bloques de lectura — 2026-11-27
 
+> Informe historico: describe el ensayo y los valores de su version. La politica vigente es fast por defecto; ver [perfiles actuales](perfiles.md) y [comandos](comandos.md).
 Se compararon cinco tamanos con el mismo binario Rust, FTDI, puerto, hub, cable, latencia y baudrate. Se realizaron tres lecturas de 16384 bytes por tamano, intercalando los tamanos entre repeticiones. Las 15 lecturas coincidieron byte por byte con la referencia; CONF_DONE subio al recargar.
 
 | Bytes de flash por bloque | Estados por bloque de datos | Intercambios de la herramienta | Mediana (s) | Bytes de flash/s | Factor frente a 10 B |

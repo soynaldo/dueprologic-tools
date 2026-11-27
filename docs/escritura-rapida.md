@@ -1,5 +1,6 @@
 # Medicion de escritura — 2026-11-27
 
+> Informe historico: describe el ensayo y los valores de su version. La politica vigente es fast por defecto; ver [perfiles actuales](perfiles.md) y [comandos](comandos.md).
 Se midio la fase de borrado/programacion con dos imagenes conocidas. La prueba alterna carga temporal y recuperacion del programa anterior. Cada operacion guarda primero dos copias completas e identicas y verifica despues los 512 KiB. La placa termino con su programa original del LED.
 
 ## Carga de trabajo y metodologia

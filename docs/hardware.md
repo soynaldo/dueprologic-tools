@@ -17,7 +17,7 @@ Memoria: marcaje comunicado 25V4006E, ID repetido c2 20 13 y 512 KiB. El identif
 
 Durante el acceso se mantiene nCONFIG bajo y nCE alto. Se comprueba que CONF_DONE bajo confirme el reset antes de conducir el bus SPI. Al terminar se sueltan CLK/MOSI/CS, se lleva nCE a bajo, se eleva nCONFIG y se comprueba CONF_DONE. El modo FTDI queda con todos los pines como entradas en bit-bang; no vuelve a UART porque TXD comparte DCLK.
 
-La herramienta usa bit-bang sincronico, no MPSSE convencional: MISO esta en ADBUS5 en lugar del pin habitual de entrada MPSSE. Cada bit utiliza tres estados bajo/alto/alto y se compensa una muestra de retardo en el retorno. Los bloques contienen hasta 256 estados; no se llena la FIFO completa antes de leer su retorno.
+La herramienta usa bit-bang sincronico, no MPSSE convencional: MISO esta en ADBUS5 en lugar del pin habitual de entrada MPSSE. Cada bit utiliza tres estados bajo/alto/alto y se compensa una muestra de retardo en el retorno. Los intercambios de hasta 3072 estados usan envio/recepcion secuenciales. Los mayores usan TX asincrono y recogen RX durante el envio. El limite de software es 98304 estados: 4096 bytes de datos SPI, no el tamano de una FIFO fisica. Una pagina burst completa usa 6245 estados y conserva el limite fisico de 256 bytes.
 
 Comandos: RDID 9F, READ 03, RDSR 05, WREN 06, WRDI 04, borrado de sector 20 y programacion de pagina 02. No se implementa cambio de protecciones, EEPROM FTDI ni borrado global.
 
@@ -30,19 +30,8 @@ Referencias de desarrollo:
 
 El FTDI integrado no es el conector JTAG externo ni un USB-Blaster estandar. Esta herramienta usa la flash compartida con el arranque Active Serial de la FPGA.
 
-## Limite experimental de lectura ampliado
+## Rendimiento vigente
 
-Para el experimento de bloques, `read` y `bench-read` pueden intercambiar hasta 128 bytes de flash por bloque: 3072 estados de pines. Este limite se mantiene por debajo de los buffers de 4 KiB TX/RX por interfaz descritos en la [hoja de datos del FT2232H](https://www.ftdichip.cn/Support/Documents/DataSheets/ICs/DS_FT2232H.pdf), seccion 4.2. Sigue siendo un intercambio secuencial de envio/recepcion. La mencion anterior de 256 estados describe el limite original conservado para los comandos de programacion.
+El perfil fast predeterminado usa bloques de lectura de 4096 bytes y pagina burst, con argumento libftdi 614400. La apertura usa 9600 antes de activar SYNCBB; la restauracion usa 2400 con SYNCBB activo, equivalente por el factor cuatro de libftdi. No son frecuencias GPIO medidas.
 
-## Segunda etapa: mas alla de la FIFO
-
-La segunda etapa acepta hasta 4096 bytes SPI por bloque, equivalentes a 98304 estados. Al superar 3072 estados, el transporte encola TX mediante `ftdi_write_data_submit`, empieza a recoger RX y consume el resultado de TX con `ftdi_transfer_data_done` solo despues de recoger todas las muestras. Asi se drena RX mientras siguen emitiendose estados. Ante un error se cancela la transferencia pendiente antes de soltar su buffer.
-
-Se usa una sola hebra/contexto, aprovechando el procesamiento de eventos de las funciones sincronas de libusb. No se llama a `done` antes de recoger RX; esperar toda la escritura con RX sin atender reintroduciria el problema de buffers.
-
-Referencias de implementacion:
-
-- [libftdi: envio, finalizacion y cancelacion de transferencias](https://www.intra2net.com/en/developer/libftdi/documentation/ftdi_8c_source.html).
-- [libusb: la API sincrona procesa eventos sobre su API asincrona](https://libusb.sourceforge.io/api-1.0/libusb_mtasync.html).
-
-El limite de 4096 bytes de flash por bloque es una politica del software para acotar memoria y duracion; no representa una FIFO fisica de 98304 bytes. No cambia las paginas fisicas de 256 bytes de la memoria.
+El transporte encola TX, recoge RX mediante libftdi/libusb y finaliza TX despues de consumir las muestras. Ante error cancela la transferencia antes de soltar el buffer. Se mantiene una sola hebra/contexto. Los [informes historicos](validacion.md) conservan las etapas anteriores y sus limites, que ya no son los valores normales.

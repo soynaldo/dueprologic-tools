@@ -1,44 +1,38 @@
-# Perfiles de lectura y escritura
+# Perfiles de rendimiento — referencia vigente 0.4
 
-La herramienta define dos perfiles de lectura para `backup`, `verify`, `program` y `restore`. Se seleccionan con `--read-profile`. El perfil predeterminado es `conservative`.
+Un perfil configura conjuntamente lectura y escritura. La CLI y las funciones normales de la biblioteca usan **fast por defecto**.
 
-| Perfil | Bloque de lectura | Velocidad |
-|---|---:|---|
-| conservative | 10 bytes de flash | Inicializacion historica |
-| fast | 4096 bytes de flash | Argumento libftdi 614400 con SYNCBB activo |
+| Parametro | fast | conservative |
+|---|---:|---:|
+| Bloque de lectura, bytes utiles | 4096 | 10 |
+| Argumento libftdi de lectura con SYNCBB activo | 614400 | Divisor historico |
+| Argumento libftdi de escritura con SYNCBB activo | 614400 | 2400 |
+| Pagina de escritura | burst | chunked |
+| Pagina fisica de flash | 256 bytes | 256 bytes |
+| Sector fisico de flash | 4096 bytes | 4096 bytes |
+| Respaldo previo | Dos lecturas identicas | Dos lecturas identicas |
+| Verificacion posterior | Los 512 KiB completos | Los 512 KiB completos |
 
-El valor de velocidad es un argumento de API, no Hz medidos. La equivalencia del divisor historico es 9600 antes de activar bit-bang o 2400 despues de activarlo.
+`dpl program imagen --backup carpeta-nueva --execute` ya selecciona fast para todo el flujo. No necesita `--read-profile`, `--write-bitbang-baud` ni `--write-page-mode`.
 
-## Separacion entre lectura y escritura
+`--profile conservative` cambia conjuntamente lectura y escritura a la alternativa anterior. El perfil se acepta en cualquier posicion de la CLI. Los parametros de medicion de los benchmarks son propios de cada ensayo y no cambian con este selector.
 
-El perfil rapido solo se aplica al respaldo previo y a la verificacion. Cada lectura rapida:
+## Protocolo comun
 
-1. Selecciona la velocidad.
-2. Comprueba RDID tres veces.
-3. Lee los datos manteniendo CS en la transaccion.
-4. Restaura el divisor historico aunque falle la lectura.
+La apertura, identificacion inicial y recarga usan el divisor de referencia. Cada cambio de velocidad comprueba RDID antes de escribir o de leer con el perfil rapido. La escritura espera WIP, confirma WEL, respeta limites de pagina, deshabilita escritura al terminar y restaura el divisor de referencia. No se cambian protecciones de flash ni EEPROM FTDI.
 
-Sin opciones personalizadas de escritura, antes del borrado o programacion se fija explicitamente el argumento 2400. Si ese ajuste falla, no se envia WREN ni borrado. El registro conserva `write_profile: conservative` y `write_bitbang_baud: 2400`. Las opciones explicitas de escritura permiten elegir otra velocidad y modo de pagina; ver [opciones de escritura](opciones-escritura.md).
+Los valores de baud son argumentos API, no frecuencias de pin medidas. libftdi multiplica por cuatro el argumento si SYNCBB ya esta activo. El divisor historico corresponde a 9600 antes de activar bit-bang o 2400 despues de activarlo.
 
-Esto mantiene separadas las validaciones de lectura y escritura. El limite de pagina sigue siendo 256 bytes y el sector 4096 bytes.
+## Ajustes y precedencia
 
-## Archivos y registros
+1. El perfil global resuelve todos los valores normales.
+2. Un ajuste avanzado explicito reemplaza solo su parametro.
+3. El plan y los registros muestran los valores efectivos. Una combinacion distinta de ambos perfiles se identifica como personalizada.
 
-El manifiesto de respaldo añade campos opcionales: `read_profile`, `read_block_flash_bytes`, `read_bitbang_baud` y `read_pass_seconds`. Los manifiestos anteriores siguen siendo legibles. Solo `matching` con dos archivos completos, hashes correctos y contenido identico se admite como destino de recuperacion.
+Los indicadores antiguos `--read-profile` se aceptan para compatibilidad, como reemplazo de lectura solamente, pero estan ocultos en la ayuda normal. No se recomiendan para recetas nuevas; consultar [migracion](migracion-0.4.md).
 
-Los registros de operacion separan `backup_seconds`, `programming_seconds` y `verification_seconds`. Los tiempos de respaldo incluyen guardado de copias y metadatos; los de cada pasada incluyen el cambio/restauracion de velocidad y las comprobaciones del perfil. No son directamente la misma medida que el tiempo READ aislado de `bench-speed`.
+## Biblioteca Rust
 
-## Comandos
+`profile::Profile::default()` es `Profile::Fast`. `ReadProfile` se conserva como alias compatible. `WriteOptions::default()` es el escritor fast. `workflow::backup`, `verify` y `program` usan el perfil normal. `program_with_profile(..., Profile::Conservative)` selecciona lectura y escritura conservadoras; para mezclas deliberadas existe `program_with_options`.
 
-```sh
-./target/release/dpl backup respaldos/estado-actual --read-profile fast
-./target/release/dpl verify imagen.spi.bin --read-profile fast
-./target/release/dpl program imagen.spi.bin \
-  --backup respaldos/antes-de-cargar --read-profile fast --execute
-./target/release/dpl restore respaldos/estado-anterior \
-  --backup respaldos/antes-de-recuperar --read-profile fast --execute
-```
-
-## Comprobaciones automaticas
-
-Se añaden cinco pruebas: respaldo y verificacion rapidos con todas las escrituras en velocidad conservadora; cancelacion por dos lecturas distintas; falla al seleccionar velocidad rapida; preservacion del perfil conservador; y rechazo de escritura si no se puede restablecer la velocidad conservadora. Total: 47 pruebas correctas, con Clippy sin advertencias.
+Los primitivos SPI de bajo nivel no eligen velocidades por si solos: deben ejecutarse dentro de una sesion de placa y de un perfil. El divisor de limpieza conserva su valor seguro aun cuando el perfil normal sea rapido.

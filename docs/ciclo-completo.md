@@ -1,5 +1,6 @@
 # Ciclo completo de programacion y recuperacion con Rust
 
+> Informe historico: describe el ensayo y los valores de su version. La politica vigente es fast por defecto; ver [perfiles actuales](perfiles.md) y [comandos](comandos.md).
 Fecha: 27 de noviembre de 2026. Proyecto de Reynaldo Veloz.
 
 **Resultado: ciclo completado. La placa vuelve a contener el programa de LED anterior a la prueba.** Se validaron el respaldo doble rapido, la carga de una imagen distinta, su verificacion completa, la recuperacion de la imagen anterior y una verificacion independiente posterior. CONF_DONE subio despues de cada operacion.

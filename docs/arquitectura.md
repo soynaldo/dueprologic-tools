@@ -1,46 +1,36 @@
-# Arquitectura y alcance
+# Arquitectura vigente — 0.4
 
-La herramienta se ocupa de comunicarse con la tarjeta. El generador de funciones es un cliente futuro del hardware, y el flujo de compilacion HDL permanece separado.
+La herramienta comunica Linux con la tarjeta. Quartus, el HDL y la conversion de imagenes permanecen en el proyecto FPGA separado. La entrada es una imagen SPI completa de 512 KiB.
 
 ```text
-CLI dpl
-  │
-  ├─ storage / journal: archivos, respaldos, hashes y auditoria
-  ├─ workflow: respaldo previo, escritura diferencial y verificacion
-  ├─ board: reset, identificacion, liberacion y recarga
-  ├─ flash: operaciones SPI y limites de memoria
-  └─ Transport
-       ├─ Ftdi: libftdi1 → USB → FT2232H canal A
-       └─ Model: simulacion independiente para pruebas
+CLI dpl → workflow → board / flash → Transport → libftdi1 → FT2232H A
+           │             │
+           profile       speed / programming
+           │
+           storage / journal
 ```
 
-## Modulos
+## Responsabilidades
 
-- `src/main.rs`: argumentos, planes locales, seleccion del dispositivo y resultado global.
-- `src/transport.rs`: carga de libftdi, contexto, buffers, tiempos de espera y cierre. Los bloques `unsafe` estan explicados y limitados a la FFI; no se desreferencia la estructura opaca FTDI.
-- `src/pending_write.rs`: propiedad del buffer de escritura asincrona; finalizacion o cancelacion antes de liberar memoria.
-- `src/flash.rs`: codificacion SPI modo 0, RDID, estado, lectura, sectores y paginas. No expone envio de opcodes arbitrarios en la CLI.
-- `src/board.rs`: secuencia de nCONFIG/nCE, comprobacion de reset y limpieza aun ante errores.
-- `src/storage.rs`: contrato de imagen cruda, manifiestos, SHA-256 y archivos nuevos.
-- `src/journal.rs`: registros persistentes y bloqueo de acceso por placa.
-- `src/workflow.rs`: respaldo doble antes de escribir, diferencia por sector, verificacion y cancelacion.
-- `src/speed.rs`: barrido del argumento de velocidad con bloque fijo, comparacion y restauracion del divisor original.
-- `src/profile.rs`: perfiles de lectura conservador/rapido y separacion de la velocidad de escritura.
-- `src/programming.rs`: opciones explicitas de velocidad de escritura y modo de pagina; valores predeterminados conservadores.
+- `main`: argumentos, planes locales, perfiles efectivos y resultados.
+- `profile`: `Profile::Fast` predeterminado y alternativa `Conservative`; resuelve lectura y escritura conjuntamente. `ReadProfile` es un alias compatible.
+- `workflow`: respaldo doble, escritura diferencial, verificacion completa y cancelacion.
+- `programming`: opciones de escritura; `WriteOptions::default()` elige 614400 y burst.
+- `speed`: cambio temporal del divisor y restauracion aun ante errores.
+- `board`: reset, sesion SPI, liberacion, recarga y CONF_DONE.
+- `flash`: SPI modo 0, limites de memoria/pagina, WEL/WIP y comandos permitidos.
+- `transport`: carga dinamica de libftdi, contexto opaco, FFI acotada, tiempos y cierre.
+- `pending_write`: buffer TX propio; termina o cancela la transferencia antes de liberarlo.
+- `storage`: imagenes, manifiestos, hashes y archivos nuevos.
+- `journal`: registros persistentes y bloqueo por usuario/serie.
+- `benchmark`: mediciones con parametros propios y referencia conocida; no hereda el perfil normal.
 
-## Decisiones
+## Flujo normal
 
-1. Rust es el lenguaje de la aplicacion. libftdi1 es una dependencia nativa del sistema, cargada en tiempo de ejecucion.
-2. Entrada de programacion: binario SPI completo. No hay codigo de Quartus, conversion RPD ni dependencia de Python.
-3. Primer backend: canal A y mapa probado de la DueProLogic. El canal B se reserva para una futura interfaz de datos con el diseno de FPGA.
-4. Se conserva la velocidad del ensayo original y el bloque predeterminado de 10 bytes. Las lecturas experimentales admiten bloques mayores y usan TX asincrono con RX simultaneo al superar 3072 estados. Los resultados se miden contra una imagen conocida.
-5. La escritura siempre tiene respaldo doble previo y verificacion total posterior. La recuperacion es explicita.
-6. La integridad de los bytes y el arranque de la FPGA son resultados distintos.
-7. Se mantiene `Cargo.lock` para reproducir el conjunto de dependencias. No se configura publicacion ni repositorio remoto.
+Apertura e identificacion inicial con divisor de referencia; respaldo doble rapido; RDID al seleccionar velocidad de escritura; borrado de sectores diferentes y paginas completas; restauracion del divisor; verificacion rapida de toda la memoria; liberacion y comprobacion de CONF_DONE. Cada fase restaura el divisor incluso al fallar. Recuperar los bytes anteriores requiere `restore` explicito.
 
-## Trabajo posterior
+Los primitivos SPI no seleccionan velocidades automaticamente. La politica reside en los perfiles de los flujos publicos. El modelo de pruebas implementa el transporte de forma independiente para verificar comandos, limites y errores.
 
-- Medir tiempo USB, CPU y flash por separado antes de ajustar velocidad o tamanos de bloque.
-- Ampliar la validacion de escritura rapida a imagenes y cargas de trabajo diferentes. La version 0.3.0 ya valida velocidad y pagina burst sobre dos sectores, con 36 operaciones fisicas y recuperacion del programa anterior.
-- Agregar soporte de canal B solo cuando definamos la interfaz correspondiente en VHDL.
-- Ampliar perfiles de placa exclusivamente con esquema y pruebas de hardware de cada revision.
+## Limites y continuidad
+
+Cargo.lock fija dependencias; libftdi1 es dependencia nativa cargada al ejecutar. El canal B requiere definir primero su interfaz HDL. La velocidad esta validada en esta unidad y conexion USB; nuevas revisiones necesitan esquema y ensayos propios. Se debe ampliar la cobertura fisica a mas imagenes y escenarios de interrupcion: los 36 ciclos anteriores modificaron dos sectores, no toda la flash.
