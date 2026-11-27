@@ -42,6 +42,14 @@ struct Cli {
         help = "Directorio de registros"
     )]
     runs: PathBuf,
+    #[arg(
+        long,
+        global = true,
+        value_enum,
+        default_value = "fast",
+        help = "Perfil de rendimiento para lectura y escritura"
+    )]
+    profile: ReadProfileArg,
     #[command(subcommand)]
     command: Command,
 }
@@ -60,9 +68,9 @@ enum Command {
         offset: usize,
         #[arg(long, default_value="524288", value_parser=parse_number)]
         length: usize,
-        #[arg(long, default_value="10", value_parser=clap::value_parser!(u16).range(1..=4096), help="Bytes de flash por intercambio; experimental por encima de 10")]
-        block_bytes: u16,
-        #[arg(long, value_parser=clap::value_parser!(u32).range(2400..=1000000), help="Argumento libftdi con bit-bang activo; NO es frecuencia GPIO en Hz")]
+        #[arg(long, value_parser=clap::value_parser!(u16).range(1..=4096), help_heading="Ajustes avanzados", help="Sobrescribir bloque de lectura del perfil")]
+        block_bytes: Option<u16>,
+        #[arg(long, value_parser=clap::value_parser!(u32).range(2400..=1000000), help_heading="Ajustes avanzados", help="Sobrescribir argumento libftdi del perfil; no es frecuencia GPIO en Hz")]
         bitbang_baud: Option<u32>,
     },
     /// Medir bloques de lectura y comparar cada pasada con una imagen SPI conocida.
@@ -94,8 +102,8 @@ enum Command {
     /// Crear dos lecturas completas e identicas en una carpeta NUEVA.
     Backup {
         destination: PathBuf,
-        #[arg(long, value_enum, default_value = "conservative")]
-        read_profile: ReadProfileArg,
+        #[arg(long, value_enum, hide = true)]
+        read_profile: Option<ReadProfileArg>,
     },
     /// Programar binario SPI de 512 KiB. Sin --execute solo muestra el plan.
     Program {
@@ -109,30 +117,25 @@ enum Command {
         execute: bool,
         #[arg(long)]
         expect_sha256: Option<String>,
+        #[arg(long, value_enum, hide = true)]
+        read_profile: Option<ReadProfileArg>,
+        #[arg(long,value_parser=clap::value_parser!(u32).range(2400..=1000000),help_heading="Ajustes avanzados",help="Sobrescribir argumento de escritura del perfil")]
+        write_bitbang_baud: Option<u32>,
         #[arg(
             long,
             value_enum,
-            default_value = "conservative",
-            help = "Perfil para respaldo y verificacion"
+            help_heading = "Ajustes avanzados",
+            help = "Sobrescribir modo de pagina del perfil"
         )]
-        read_profile: ReadProfileArg,
-        #[arg(long,default_value="2400",value_parser=clap::value_parser!(u32).range(2400..=1000000),help="Argumento libftdi de escritura con SYNCBB activo; experimental por encima de 2400")]
-        write_bitbang_baud: u32,
-        #[arg(
-            long,
-            value_enum,
-            default_value = "chunked",
-            help = "chunked: bloques originales; burst: comando y pagina completos en un intercambio"
-        )]
-        write_page_mode: PageModeArg,
+        write_page_mode: Option<PageModeArg>,
     },
     /// Comparar la flash completa con el binario SPI indicado.
     Verify {
         image: PathBuf,
         #[arg(long)]
         expect_sha256: Option<String>,
-        #[arg(long, value_enum, default_value = "conservative")]
-        read_profile: ReadProfileArg,
+        #[arg(long, value_enum, hide = true)]
+        read_profile: Option<ReadProfileArg>,
     },
     /// Recuperar dos copias validadas. Sin --execute solo muestra el plan.
     Restore {
@@ -141,17 +144,12 @@ enum Command {
         backup: Option<PathBuf>,
         #[arg(long)]
         execute: bool,
-        #[arg(
-            long,
-            value_enum,
-            default_value = "conservative",
-            help = "Perfil para respaldo y verificacion"
-        )]
-        read_profile: ReadProfileArg,
-        #[arg(long,default_value="2400",value_parser=clap::value_parser!(u32).range(2400..=1000000))]
-        write_bitbang_baud: u32,
-        #[arg(long, value_enum, default_value = "chunked")]
-        write_page_mode: PageModeArg,
+        #[arg(long, value_enum, hide = true)]
+        read_profile: Option<ReadProfileArg>,
+        #[arg(long,value_parser=clap::value_parser!(u32).range(2400..=1000000),help_heading="Ajustes avanzados")]
+        write_bitbang_baud: Option<u32>,
+        #[arg(long, value_enum, help_heading = "Ajustes avanzados")]
+        write_page_mode: Option<PageModeArg>,
     },
     /// Liberar el bus y solicitar recarga; no restaura bytes anteriores.
     Reload,
@@ -225,6 +223,7 @@ fn doctor(serial: &str) -> Result<Value> {
 
 fn run(cli: Cli, cancel: &AtomicBool) -> Result<()> {
     validate_serial(&cli.serial)?;
+    let profile = ReadProfile::from(cli.profile);
     if matches!(cli.command, Command::Doctor) {
         println!("{}", serde_json::to_string_pretty(&doctor(&cli.serial)?)?);
         return Ok(());
@@ -274,7 +273,9 @@ fn run(cli: Cli, cancel: &AtomicBool) -> Result<()> {
         Command::Backup { read_profile, .. }
         | Command::Verify { read_profile, .. }
         | Command::Program { read_profile, .. }
-        | Command::Restore { read_profile, .. } => Some(ReadProfile::from(*read_profile)),
+        | Command::Restore { read_profile, .. } => {
+            Some(read_profile.map(ReadProfile::from).unwrap_or(profile))
+        }
         _ => None,
     };
     let selected_write_options = match &cli.command {
@@ -288,11 +289,25 @@ fn run(cli: Cli, cancel: &AtomicBool) -> Result<()> {
             write_page_mode,
             ..
         } => Some(WriteOptions {
-            baud: BitBangBaud::new(*write_bitbang_baud)?,
-            page_mode: (*write_page_mode).into(),
+            baud: write_bitbang_baud
+                .map(BitBangBaud::new)
+                .transpose()?
+                .unwrap_or(profile.write_options().baud),
+            page_mode: write_page_mode
+                .map(PageMode::from)
+                .unwrap_or(profile.write_options().page_mode),
         }),
         _ => None,
     };
+    let is_benchmark = matches!(
+        cli.command,
+        Command::BenchRead { .. } | Command::BenchSpeed { .. }
+    );
+    if is_benchmark {
+        println!("Medicion: parametros propios del ensayo");
+    } else {
+        println!("Perfil: {}", profile.name());
+    }
     if let Some(profile) = selected_read_profile {
         println!("Perfil de lectura: {}", profile.name());
         if matches!(
@@ -300,8 +315,10 @@ fn run(cli: Cli, cancel: &AtomicBool) -> Result<()> {
             Command::Program { .. } | Command::Restore { .. }
         ) {
             let options = selected_write_options.expect("opciones de escritura");
-            if options == WriteOptions::default() {
+            if options == WriteOptions::CONSERVATIVE {
                 println!("Escritura: conservadora");
+            } else if options == WriteOptions::FAST {
+                println!("Escritura: fast (argumento API 614400, pagina burst)");
             } else {
                 println!(
                     "Escritura personalizada: argumento API {}, pagina {}",
@@ -406,6 +423,9 @@ fn run(cli: Cli, cancel: &AtomicBool) -> Result<()> {
         _ => unreachable!(),
     };
     let mut journal = Journal::new(&cli.runs, action, &cli.serial)?;
+    journal.update(
+        json!({"performance_profile":if is_benchmark {"benchmark"} else {profile.name()}}),
+    )?;
     if let Some(profile) = selected_read_profile {
         journal.update(json!({"selected_read_profile":profile.name()}))?;
     }
@@ -437,7 +457,14 @@ fn run(cli: Cli, cancel: &AtomicBool) -> Result<()> {
                     block_bytes,
                     bitbang_baud,
                 } => {
-                    let rate = bitbang_baud.map(BitBangBaud::new).transpose()?;
+                    let rate = bitbang_baud
+                        .map(BitBangBaud::new)
+                        .transpose()?
+                        .or(profile.baud());
+                    let block = block_bytes
+                        .map(|b| ReadBlock::new(b as usize))
+                        .transpose()?
+                        .unwrap_or(profile.block());
                     if let Some(rate) = rate {
                         journal.update(json!({"requested_bitbang_baud":rate.argument(),"libftdi_scaled_baud":rate.scaled_baud(),"baud_configured_after_bitbang":true}))?;
                     }
@@ -449,7 +476,7 @@ fn run(cli: Cli, cancel: &AtomicBool) -> Result<()> {
                             output,
                             &mut journal,
                             cancel,
-                            ReadBlock::new(*block_bytes as usize)?,
+                            block,
                         )
                     };
                     if let Some(rate) = rate {
@@ -488,7 +515,7 @@ fn run(cli: Cli, cancel: &AtomicBool) -> Result<()> {
                         &mut journal,
                         cancel,
                         false,
-                        (*read_profile).into(),
+                        read_profile.map(ReadProfile::from).unwrap_or(profile),
                     )?;
                 }
                 Command::Verify { read_profile, .. } => workflow::verify_with_profile(
@@ -496,7 +523,7 @@ fn run(cli: Cli, cancel: &AtomicBool) -> Result<()> {
                     image.as_deref().expect("imagen validada"),
                     &mut journal,
                     cancel,
-                    (*read_profile).into(),
+                    read_profile.map(ReadProfile::from).unwrap_or(profile),
                 )?,
                 Command::Program { read_profile, .. } | Command::Restore { read_profile, .. } => {
                     ensure!(
@@ -510,7 +537,7 @@ fn run(cli: Cli, cancel: &AtomicBool) -> Result<()> {
                         &mut journal,
                         cancel,
                         matches!(cli.command, Command::Restore { .. }),
-                        (*read_profile).into(),
+                        read_profile.map(ReadProfile::from).unwrap_or(profile),
                     )?;
                     workflow::program_with_options(
                         flash,
@@ -518,7 +545,7 @@ fn run(cli: Cli, cancel: &AtomicBool) -> Result<()> {
                         image.as_deref().expect("imagen validada"),
                         &mut journal,
                         cancel,
-                        (*read_profile).into(),
+                        read_profile.map(ReadProfile::from).unwrap_or(profile),
                         selected_write_options.expect("opciones validadas"),
                     )?;
                 }

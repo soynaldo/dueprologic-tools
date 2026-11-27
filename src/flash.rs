@@ -39,6 +39,7 @@ impl PageMode {
 pub struct ReadBlock(usize);
 impl ReadBlock {
     pub const DEFAULT: Self = Self(10);
+    pub const FAST: Self = Self(4096);
     pub fn new(bytes: usize) -> Result<Self> {
         ensure!(
             (1..=4096).contains(&bytes),

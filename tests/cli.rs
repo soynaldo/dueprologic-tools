@@ -35,7 +35,7 @@ fn plan_and_missing_backup_never_open_usb() -> Result<()> {
     let text = String::from_utf8(output.stdout)?;
     assert!(text.contains("Sin acceso USB"));
     assert!(text.contains("Perfil de lectura: fast"));
-    assert!(text.contains("Escritura: conservadora"));
+    assert!(text.contains("Escritura: fast"));
     assert!(!temp.path().join(".dpl").exists());
     let output = Command::new(env!("CARGO_BIN_EXE_dpl"))
         .current_dir(temp.path())

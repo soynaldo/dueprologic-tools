@@ -75,7 +75,7 @@ pub fn backup<T: Transport>(
         journal,
         cancel,
         allow_uniform,
-        ReadProfile::Conservative,
+        ReadProfile::default(),
     )
 }
 
@@ -162,7 +162,7 @@ pub fn verify<T: Transport>(
     journal: &mut Journal,
     cancel: &AtomicBool,
 ) -> Result<()> {
-    verify_with_profile(flash, image, journal, cancel, ReadProfile::Conservative)
+    verify_with_profile(flash, image, journal, cancel, ReadProfile::default())
 }
 
 pub fn verify_with_profile<T: Transport>(
@@ -206,7 +206,7 @@ pub fn program<T: Transport>(
         image,
         journal,
         cancel,
-        ReadProfile::Conservative,
+        ReadProfile::default(),
     )
 }
 
@@ -225,7 +225,7 @@ pub fn program_with_profile<T: Transport>(
         journal,
         cancel,
         verification_profile,
-        WriteOptions::default(),
+        verification_profile.write_options(),
     )
 }
 

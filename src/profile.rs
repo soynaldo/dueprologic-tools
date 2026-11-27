@@ -1,17 +1,20 @@
-//! Perfiles de lectura; la velocidad de escritura se fija por separado.
+//! Perfil unificado para lectura y escritura. Fast es el funcionamiento normal.
 use crate::{
     flash::{Flash, JEDEC, ReadBlock},
+    programming::WriteOptions,
     speed,
     transport::{BitBangBaud, Transport},
 };
 use anyhow::{Result, ensure};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ReadProfile {
-    #[default]
+pub enum Profile {
     Conservative,
+    #[default]
     Fast,
 }
-impl ReadProfile {
+/// Alias compatible con clientes de las versiones anteriores.
+pub type ReadProfile = Profile;
+impl Profile {
     pub fn name(self) -> &'static str {
         match self {
             Self::Conservative => "conservative",
@@ -21,13 +24,19 @@ impl ReadProfile {
     pub fn block(self) -> ReadBlock {
         match self {
             Self::Conservative => ReadBlock::DEFAULT,
-            Self::Fast => ReadBlock::new(4096).expect("constante validada"),
+            Self::Fast => ReadBlock::FAST,
         }
     }
     pub fn baud(self) -> Option<BitBangBaud> {
         match self {
             Self::Conservative => None,
-            Self::Fast => Some(BitBangBaud::new(614400).expect("constante validada")),
+            Self::Fast => Some(BitBangBaud::FAST),
+        }
+    }
+    pub fn write_options(self) -> WriteOptions {
+        match self {
+            Self::Fast => WriteOptions::FAST,
+            Self::Conservative => WriteOptions::CONSERVATIVE,
         }
     }
     pub fn execute<T: Transport, R>(

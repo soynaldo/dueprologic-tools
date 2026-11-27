@@ -20,6 +20,7 @@ pub struct BitBangBaud(u32);
 impl BitBangBaud {
     /// Equivale al divisor historico: 9600 antes de activar bit-bang.
     pub const BASELINE: Self = Self(2400);
+    pub const FAST: Self = Self(614400);
     pub fn new(value: u32) -> Result<Self> {
         ensure!(
             (2400..=1_000_000).contains(&value),

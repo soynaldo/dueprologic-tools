@@ -5,6 +5,7 @@ use dueprologic::{
     flash::{Flash, JEDEC},
     journal::Journal,
     profile::ReadProfile,
+    programming::WriteOptions,
     storage::{self, BackupManifest},
     workflow,
 };
@@ -33,13 +34,14 @@ fn fast_backup_and_verification_never_accelerate_flash_writes() -> Result<()> {
             ReadProfile::Fast,
         )?;
         assert_eq!(current, previous);
-        workflow::program_with_profile(
+        workflow::program_with_options(
             f,
             &current,
             &target,
             &mut journal,
             &cancel,
             ReadProfile::Fast,
+            WriteOptions::CONSERVATIVE,
         )
     })?;
     assert_eq!(dev.memory, target);
@@ -151,7 +153,7 @@ fn programming_refuses_to_erase_if_conservative_clock_cannot_be_set() -> Result<
             &target,
             &mut journal,
             &AtomicBool::new(false),
-            ReadProfile::Fast
+            ReadProfile::Conservative
         )
         .is_err()
     );
